@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A refresh that hangs (for example while saving its results) no longer stops all later refreshes: saving happens in the background, and a refresh still running after 3 minutes is abandoned and started again.
+- A dashboard tab that lost its connection to PR Watcher (for example after VS Code restarted its extensions) says so when Refresh gets no answer, instead of silently showing old data.
+
 ## 0.2.0
 
 - Five status icons in fixed columns replace the mixed icons next to each pull request: approvals (`1/2`), validation builds, branch policies (lock), comments and auto-complete. Each is red when something required is missing, orange for something less urgent, green when done and faded when there is nothing to show; its tooltip lists the details from the most to the least urgent, so what remains once the problems are solved is green.

@@ -121,8 +121,13 @@ export async function activate(context: vscode.ExtensionContext) {
     updateStatusBar();
   };
 
+  // Saving must never block refreshing: a save that never finishes would otherwise stop every later refresh.
+  const persist = (what: string, write: () => Thenable<void>) => {
+    void Promise.resolve(write()).then(undefined, (e) => log.warn(`Could not save ${what}: ${(e as Error).message}`));
+  };
+
   // Notifications for pull requests that were not there before.
-  const notify = async (prs: PrView[], loadedRepos: string[]) => {
+  const notify = (prs: PrView[], loadedRepos: string[]) => {
     const seen = context.globalState.get<{ keys: Record<string, number>; repos: string[] }>(SEEN_KEY);
     const now = Date.now();
     const keys: Record<string, number> = {};
@@ -144,7 +149,7 @@ export async function activate(context: vscode.ExtensionContext) {
     );
     prs.forEach((pr) => (keys[pr.key] = keys[pr.key] ?? now));
     loadedRepos.forEach((r) => knownRepos.add(r));
-    await context.globalState.update(SEEN_KEY, { keys, repos: [...knownRepos] });
+    persist("the pull requests seen", () => context.globalState.update(SEEN_KEY, { keys, repos: [...knownRepos] }));
     if (mode === "off" || fresh.length === 0) {
       return;
     }
@@ -165,14 +170,23 @@ export async function activate(context: vscode.ExtensionContext) {
   };
 
   let running: Promise<void> | undefined;
+  let runningSince = 0;
+  let generation = 0;
   let again = false;
   let lastRefresh = 0;
+  const STUCK_MS = 3 * 60_000;
   const refresh = (): Promise<void> => {
-    if (running) {
+    if (running && Date.now() - runningSince < STUCK_MS) {
       again = true;
       return running;
     }
-    running = (async () => {
+    if (running) {
+      log.warn(`A refresh has not finished after ${Math.round((Date.now() - runningSince) / 1000)} s; starting a new one.`);
+    }
+    const mine = ++generation;
+    const current = () => mine === generation;
+    runningSince = Date.now();
+    const run: Promise<void> = (async () => {
       do {
         again = false;
         const options = watchOptions();
@@ -195,24 +209,35 @@ export async function activate(context: vscode.ExtensionContext) {
         });
         try {
           const next = await watcher.load(options, state);
+          if (!current()) {
+            return;
+          }
           lastRefresh = Date.now();
           setState(next);
           if (next.signIn) {
             await auth.invalidate();
           } else {
-            await context.globalState.update(STATE_KEY, next);
-            await notify(
+            persist("the pull requests", () => context.globalState.update(STATE_KEY, next));
+            notify(
               next.repos.flatMap((r) => r.prs),
               next.repos.filter((r) => !r.error).map((r) => r.key),
             );
           }
         } catch (e) {
+          if (!current()) {
+            return;
+          }
           log.error(`${(e as Error).stack ?? e}`);
           setState({ ...state, loading: false, signIn: e instanceof AuthError ? e.message : state.signIn });
         }
-      } while (again);
-    })().finally(() => (running = undefined));
-    return running;
+      } while (again && current());
+    })().finally(() => {
+      if (running === run) {
+        running = undefined;
+      }
+    });
+    running = run;
+    return run;
   };
 
   const intervalMs = () => Math.max(30, config().get<number>("refreshIntervalSeconds", 120)) * 1000;
@@ -340,7 +365,14 @@ export async function activate(context: vscode.ExtensionContext) {
         void refresh();
       }
     }),
-    vscode.commands.registerCommand("prWatcher.refresh", guard(refresh)),
+    vscode.commands.registerCommand(
+      "prWatcher.refresh",
+      guard(() => {
+        // Answer right away, so the dashboard knows it is still connected even while a refresh is running.
+        dashboard.update();
+        return refresh();
+      }),
+    ),
     vscode.commands.registerCommand(
       "prWatcher.addRepository",
       guard(async () => {

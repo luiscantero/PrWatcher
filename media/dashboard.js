@@ -58,8 +58,22 @@
     vscode.setState(ui);
   }
 
+  /** When a refresh was asked for that PR Watcher has not answered yet. */
+  let awaitingSince = 0;
+  let disconnected = false;
+
   /** @param {string} command @param {any[]} [args] */
   function run(command, args) {
+    if (command === "prWatcher.refresh" && !awaitingSince) {
+      awaitingSince = Date.now();
+      // Every refresh answers right away with "Refreshing…"; no answer means this tab lost PR Watcher.
+      setTimeout(() => {
+        if (awaitingSince && Date.now() - awaitingSince >= 20_000) {
+          disconnected = true;
+          render();
+        }
+      }, 20_000);
+    }
     vscode.postMessage({ type: "command", command, args });
   }
 
@@ -447,6 +461,17 @@
       content.replaceChildren(h("div", { className: "empty" }, icon("loading~spin"), " Loading…"));
       return;
     }
+    if (disconnected) {
+      children.push(
+        banner(
+          "debug-disconnect",
+          "This tab is no longer connected to PR Watcher, for example after VS Code restarted its extensions. Close it and run PR Watcher: Open Dashboard, or reload the window (Developer: Reload Window).",
+          undefined,
+          undefined,
+          "bad",
+        ),
+      );
+    }
     if (state.signIn) {
       children.push(banner("account", state.signIn, "Sign In", () => run("prWatcher.signIn"), "warn"));
     }
@@ -490,6 +515,8 @@
   window.addEventListener("message", (event) => {
     if (event.data?.type === "state") {
       state = event.data.state;
+      awaitingSince = 0;
+      disconnected = false;
       render();
     }
   });
