@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - A refresh that hangs (for example while saving its results) no longer stops all later refreshes: saving happens in the background, and a refresh still running after 3 minutes is abandoned and started again.
 - A dashboard tab that lost its connection to PR Watcher (for example after VS Code restarted its extensions) says so when Refresh gets no answer, instead of silently showing old data.
