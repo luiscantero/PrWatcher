@@ -137,6 +137,17 @@ suite("watcher", () => {
     );
   });
 
+  test("warns when the authors are only display names that match none of the pull requests", async () => {
+    const { client } = fakeClient([pr(1, "dave"), pr(2, "erin")]);
+    const watcher = new Watcher(client, () => undefined);
+    const state = await watcher.load(options(["Other Team", "Dependabot"]));
+    assert.match(state.repos[0].error ?? "", /None of the 2 pull requests are by "Other Team", "Dependabot", which are not teams or groups in contoso\/P\./);
+    assert.deepStrictEqual(state.repos[0].prs, []);
+    // A real team without pull requests here is not a mistake.
+    const withTeam = await watcher.load(options(["Team", "Dependabot"]));
+    assert.strictEqual(withTeam.repos[0].error, undefined);
+  });
+
   test("keeps the previous pull requests when a repository cannot be loaded", async () => {
     const { client } = fakeClient([pr(1, "alice")]);
     const watcher = new Watcher(client, () => undefined);

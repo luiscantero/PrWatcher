@@ -39,6 +39,8 @@ interface Resolved {
   ids: Set<string>;
   emails: Set<string>;
   names: Set<string>;
+  /** Not a team, group or unique name: only a guess at a display name. */
+  guessed?: boolean;
 }
 
 export function matchesAuthor(filter: AuthorFilter, author: IdentityRef): boolean {
@@ -139,17 +141,27 @@ export class Watcher {
       };
       try {
         const viewer = viewers.get(repo.organization.toLowerCase());
-        const { filter, problems } = await this.authorFilter(repo);
-        if (problems.length > 0) {
-          base.error = problems.join(" ");
-        }
+        const { filter, problems, guesses } = await this.authorFilter(repo);
         const [active, completed, abandoned] = await Promise.all([
           this.client.pullRequests(repo, "active"),
           this.client.pullRequests(repo, "completed", closedSince),
           options.showAbandoned ? this.client.pullRequests(repo, "abandoned", closedSince) : Promise.resolve([] as PullRequest[]),
         ]);
         const closed = [...completed, ...abandoned].filter((pr) => isRetained(pr.closedDate, options.retentionHours, now));
-        const prs = [...active, ...closed].filter((pr) => matchesAuthor(filter, pr.createdBy) && (options.showDrafts || !pr.isDraft || pr.status !== "active"));
+        const all = [...active, ...closed];
+        const byAuthors = all.filter((pr) => matchesAuthor(filter, pr.createdBy));
+        // Typically a team of another organization: it silently matches nobody, so all pull requests are hidden.
+        if (guesses.length > 0 && byAuthors.length === 0 && all.length > 0) {
+          const names = guesses.map((g) => `"${g}"`).join(", ");
+          const source = repo.ownAuthors ? "" : ' They come from "prWatcher.authors"; set "authors" for this repository to override them.';
+          problems.push(
+            `None of the ${all.length} pull requests are by ${names}, which ${guesses.length === 1 ? "is not a team or group" : "are not teams or groups"} in ${repo.organization}/${repo.project}.${source}`,
+          );
+        }
+        if (problems.length > 0) {
+          base.error = problems.join(" ");
+        }
+        const prs = byAuthors.filter((pr) => options.showDrafts || !pr.isDraft || pr.status !== "active");
         const webUrl = prs[0]?.repository.webUrl ?? base.url;
         base.url = webUrl;
         const groupIds = viewer ? await this.viewerGroups(repo.organization, viewer.id, prs) : new Set<string>();
@@ -208,16 +220,26 @@ export class Watcher {
     return undefined;
   }
 
-  /** The authors to show, and messages about those that could not be found (the others still count). */
-  private async authorFilter(repo: WatchedRepo): Promise<{ filter: AuthorFilter; problems: string[] }> {
+  /**
+   * The authors to show, and messages about those that could not be found (the others still count).
+   * `guesses` lists the authors when none of them is a team, group or person, only display names.
+   */
+  private async authorFilter(repo: WatchedRepo): Promise<{ filter: AuthorFilter; problems: string[]; guesses: string[] }> {
     if (repo.authors.some((a) => a.kind === "everyone")) {
-      return { filter: { everyone: true }, problems: [] };
+      return { filter: { everyone: true }, problems: [], guesses: [] };
     }
     const filter: AuthorFilter = { everyone: false, ids: new Set(), emails: new Set(), names: new Set() };
     const problems: string[] = [];
+    const guesses: string[] = [];
+    let resolvedAny = false;
     for (const author of repo.authors) {
       try {
         const resolved = await this.resolve(repo, author);
+        if (resolved.guessed && author.kind === "group") {
+          guesses.push(author.name);
+        } else {
+          resolvedAny = true;
+        }
         resolved.ids.forEach((id) => filter.ids.add(id));
         resolved.emails.forEach((email) => filter.emails.add(email));
         resolved.names.forEach((name) => filter.names.add(name));
@@ -228,7 +250,7 @@ export class Watcher {
         problems.push(e.message);
       }
     }
-    return { filter, problems };
+    return { filter, problems, guesses: resolvedAny ? [] : guesses };
   }
 
   private resolve(repo: WatchedRepo, author: AuthorSpec): Promise<Resolved> {
@@ -275,7 +297,7 @@ export class Watcher {
       // Anyone else by the name Azure DevOps shows for pull request authors, or by unique name. Service principals
       // such as agents ("Agency") and build services ("One Build Service (contoso)", "Build\<id>") cannot be looked up.
       const name = author.name.toLowerCase();
-      return { ...none(), emails: new Set([name]), names: new Set([name]) };
+      return { ...none(), emails: new Set([name]), names: new Set([name]), guessed: true };
     });
   }
 
