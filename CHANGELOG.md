@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- A repository whose watched authors are not teams or groups there, and match none of its pull requests, now says so instead of silently showing nothing. This happens for example with a team name from another organization taken from `prWatcher.authors`; set `authors` on that repository to override them.
+
 ## 0.2.1
 
 - A refresh that hangs (for example while saving its results) no longer stops all later refreshes: saving happens in the background, and a refresh still running after 3 minutes is abandoned and started again.
