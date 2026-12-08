@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- *Copy* in the context menu of a pull request, and Ctrl+C on a focused one, copies its link. Selected text is still copied as is.
+
 ## 0.2.3
 
 - A build whose result expired no longer spins as if it were running. Azure DevOps reports it as queued until someone queues it again; it is now listed under *Failed* with *(expired)*, orange when optional and red when required.
