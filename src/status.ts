@@ -182,7 +182,8 @@ export function toChecks(
     }
     const name = checkName(e, kind);
     let status: CheckStatus = e.status;
-    if (kind === "build" && status === "approved" && e.context?.isExpired === true) {
+    // An expired build that must be queued again is "queued" in the API, although nothing runs.
+    if (kind === "build" && (status === "approved" || status === "queued") && e.context?.isExpired === true) {
       status = "expired";
     }
     const buildId = kind === "build" && typeof e.context?.buildId === "number" ? e.context.buildId : undefined;

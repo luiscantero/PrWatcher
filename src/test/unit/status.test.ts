@@ -238,6 +238,11 @@ suite("status", () => {
     // An optional build still running keeps auto-complete waiting: green, but spinning.
     const optionalRunning = summary(build("PR", "approved"), build("Lint", "running", false));
     assert.deepStrictEqual([optionalRunning.level, optionalRunning.running], ["good", true]);
+    // An optional build whose result expired is "queued" in the API until someone queues it again; nothing runs.
+    const expired = evaluation("Build", "queued", { blocking: false, settings: { displayName: "Cleanup" }, context: { buildId: 5, isExpired: true } });
+    const optionalExpired = summary(build("PR", "approved"), expired);
+    assert.deepStrictEqual([optionalExpired.level, optionalExpired.running], ["warn", false]);
+    assert.deepStrictEqual(optionalExpired.sections[0], { heading: "Failed", items: ["Cleanup (optional, blocks auto-complete) (expired)"] });
     assert.strictEqual(summary().level, "none");
   });
 
