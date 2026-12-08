@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- A build whose result expired no longer spins as if it were running. Azure DevOps reports it as queued until someone queues it again; it is now listed under *Failed* with *(expired)*, orange when optional and red when required.
+
 ## 0.2.2
 
 - A repository whose watched authors are not teams or groups there, and match none of its pull requests, now says so instead of silently showing nothing. This happens for example with a team name from another organization taken from `prWatcher.authors`; set `authors` on that repository to override them.
