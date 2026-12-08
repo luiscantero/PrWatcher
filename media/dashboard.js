@@ -229,6 +229,7 @@
         className: `pr${closed ? " closed" : ""}${pr.needsMyReview ? " needs-me" : ""}`,
         tabindex: "0",
         role: "row",
+        "data-url": pr.url,
       },
       h("div", { className: "phase" }, icon(glyph, cls, pr.phaseLabel)),
       h(
@@ -518,6 +519,25 @@
       awaitingSince = 0;
       disconnected = false;
       render();
+    }
+  });
+  // Copy in the context menu of a pull request, or Ctrl+C on a focused one, copies its link unless text is selected.
+  /** @type {string | undefined} */
+  let contextUrl;
+  /** @param {EventTarget | null} target */
+  const rowUrl = (target) => (target instanceof Element ? target.closest(".pr")?.getAttribute("data-url") : undefined) ?? undefined;
+  document.addEventListener("contextmenu", (e) => {
+    contextUrl = rowUrl(e.target);
+  });
+  document.addEventListener("keydown", () => {
+    contextUrl = undefined;
+  });
+  document.addEventListener("copy", (e) => {
+    const url = contextUrl ?? rowUrl(document.activeElement);
+    contextUrl = undefined;
+    if (url && !window.getSelection()?.toString()) {
+      e.preventDefault();
+      vscode.postMessage({ type: "copy", text: url });
     }
   });
   // Keep relative times current.
